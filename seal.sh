@@ -9,7 +9,7 @@ mkdir -p "$W/out" "$W/sealed"
 KEY="$("$OSSL" rand -hex 32)"
 echo "::add-mask::$KEY"
 export KEY
-tar -C "$W" -czf - out | "$OSSL" enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:KEY -out "$W/sealed/out.tar.gz.enc"
+COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -C "$W" -czf - out | "$OSSL" enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:KEY -out "$W/sealed/out.tar.gz.enc"
 printf %s "$KEY" | "$OSSL" pkeyutl -encrypt -pubin -inkey "$W/ci/pub.pem" \
   -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "$W/sealed/key.enc"
 ls -l "$W/sealed"

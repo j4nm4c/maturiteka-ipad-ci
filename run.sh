@@ -67,15 +67,15 @@ device() { # device <name prefix>
   local prefix="$1" slug; slug="$(echo "$prefix" | tr -cs 'A-Za-z0-9' '-' | sed 's/-$//')"
   local dir="$OUT/devices/$slug"; mkdir -p "$dir/shots"
   local type runtime udid app
-  type="$(xcrun simctl list devicetypes -j | python3 -c "
+  # the newest iOS runtime, and the last device type it supports whose name starts with the prefix (the devicetypes
+  # list also holds old models the runtime can't run, e.g. iPad mini 4)
+  read -r runtime type < <(xcrun simctl list runtimes -j | python3 -c "
 import json, sys
 p = sys.argv[1]
-ts = [t for t in json.load(sys.stdin)['devicetypes'] if t['name'].startswith(p)]
-print(ts[-1]['identifier'] if ts else '')" "$prefix")"
-  runtime="$(xcrun simctl list runtimes -j | python3 -c "
-import json, sys
 rs = [r for r in json.load(sys.stdin)['runtimes'] if r['platform'] == 'iOS' and r['isAvailable']]
-print(sorted(rs, key=lambda r: [int(x) for x in r['version'].split('.')])[-1]['identifier'])")"
+r = sorted(rs, key=lambda r: [int(x) for x in r['version'].split('.')])[-1]
+ts = [t['identifier'] for t in r.get('supportedDeviceTypes', []) if t['name'].startswith(p)]
+print(r['identifier'], ts[-1] if ts else '')" "$prefix")
   [ -n "$type" ] || { echo "no device type starting with $prefix"; return 1; }
   echo "type $type runtime $runtime" | tee "$dir/device.txt"
   udid="$(xcrun simctl create "t-$slug" "$type" "$runtime")"
