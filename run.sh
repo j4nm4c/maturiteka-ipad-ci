@@ -41,6 +41,7 @@ patch_config() {
 }
 
 # the e2e build's environment (eas.json profile e2e): stub examiner and audio, no accounts, dev-seed on
+export MAESTRO_DRIVER_STARTUP_TIMEOUT=600000   # the runner's simulators are slow to start the iOS driver (2026-12-12)
 export EXPO_PUBLIC_EXAMINER_URL="stub:" EXPO_PUBLIC_AUDIO_URL="stub:audio" EXPO_PUBLIC_SUPABASE_ANON_KEY="" \
   EXPO_PUBLIC_EXAMINER_KEY="" CI=1 EXPO_NO_TELEMETRY=1
 
@@ -67,15 +68,19 @@ device() { # device <name prefix>
   local prefix="$1" slug; slug="$(echo "$prefix" | tr -cs 'A-Za-z0-9' '-' | sed 's/-$//')"
   local dir="$OUT/devices/$slug"; mkdir -p "$dir/shots"
   local type runtime udid app
-  # the newest iOS runtime, and the last device type it supports whose name starts with the prefix (the devicetypes
-  # list also holds old models the runtime can't run, e.g. iPad mini 4)
+  # the newest iOS runtime, and of the device types it supports whose name starts with the prefix the newest model (the
+  # highest minimum runtime; the list also holds old models, e.g. iPad mini 5th generation, whose screen differs)
+  xcrun simctl list devicetypes -j > "$RUNNER_TEMP/types.json"
   read -r runtime type < <(xcrun simctl list runtimes -j | python3 -c "
 import json, sys
 p = sys.argv[1]
+v = lambda s: [int(x) for x in s.split('.')]
+mins = {t['identifier']: t.get('minRuntimeVersionName') or str(t.get('minRuntimeVersion', '0')) for t in json.load(open(sys.argv[2]))['devicetypes']}
 rs = [r for r in json.load(sys.stdin)['runtimes'] if r['platform'] == 'iOS' and r['isAvailable']]
-r = sorted(rs, key=lambda r: [int(x) for x in r['version'].split('.')])[-1]
+r = sorted(rs, key=lambda r: v(r['version']))[-1]
 ts = [t['identifier'] for t in r.get('supportedDeviceTypes', []) if t['name'].startswith(p)]
-print(r['identifier'], ts[-1] if ts else '')" "$prefix")
+ts.sort(key=lambda i: v(mins.get(i, '0')) if mins.get(i, '0').replace('.', '').isdigit() else [0])
+print(r['identifier'], ts[-1] if ts else '')" "$prefix" "$RUNNER_TEMP/types.json")
   [ -n "$type" ] || { echo "no device type starting with $prefix"; return 1; }
   echo "type $type runtime $runtime" | tee "$dir/device.txt"
   udid="$(xcrun simctl create "t-$slug" "$type" "$runtime")"
@@ -85,6 +90,11 @@ print(r['identifier'], ts[-1] if ts else '')" "$prefix")
   xcrun simctl install "$udid" "$app"
   xcrun simctl io "$udid" recordVideo --codec h264 --force "$dir/video.mp4" & local rec=$!
   sleep 2
+  # a plain shot of the first screen, whatever Maestro can see (an iPhone-only app on an iPad runs in a window Maestro can't read)
+  xcrun simctl launch "$udid" cz.maturiteka.app || true
+  sleep 25
+  xcrun simctl io "$udid" screenshot "$dir/shots/00-launch.png" || true
+  xcrun simctl terminate "$udid" cz.maturiteka.app || true
   local ok=0 f
   IFS=',' read -ra FLOWS <<< "$IN_FLOWS"
   for f in "${FLOWS[@]}"; do
