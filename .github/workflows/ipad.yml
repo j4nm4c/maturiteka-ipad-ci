@@ -1,0 +1,60 @@
+# Builds the app for the iOS simulator and runs Maestro flows on iPad simulators. Everything the run produces (screenshots,
+# videos, logs) is encrypted to pub.pem before upload; the public log shows only stage names.
+name: ipad
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to build
+        type: string
+        default: main
+      tablet:
+        description: Build with iPad support on
+        type: boolean
+        default: true
+      devices:
+        description: Simulator types, comma separated (start of the name)
+        type: string
+        default: "iPad Pro 13-inch,iPad Air 11-inch,iPad mini"
+      flows:
+        description: Maestro flows, comma separated (paths under apps/mobile)
+        type: string
+        default: flows/ipad/tour.yaml
+permissions:
+  contents: read
+concurrency:
+  group: ipad
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          repository: j4nm4c/maturiteka
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+          path: src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and run
+        env:
+          IN_TABLET: ${{ inputs.tablet }}
+          IN_DEVICES: ${{ inputs.devices }}
+          IN_FLOWS: ${{ inputs.flows }}
+        run: bash ci/run.sh
+      - name: Seal
+        if: always()
+        run: bash ci/seal.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sealed
+          path: sealed/
+          retention-days: 3

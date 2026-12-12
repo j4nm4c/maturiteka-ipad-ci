@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Simulator build + Maestro flows on iPad simulators. Output of every stage goes to out/log/ (sealed later), never to the
+# public job log.
+set -uo pipefail
+W="$GITHUB_WORKSPACE"
+OUT="$W/out"
+mkdir -p "$OUT/log"
+SUMMARY="$OUT/summary.txt"
+: > "$SUMMARY"
+
+stage() { # stage <name> <command...>
+  local name="$1"; shift
+  local t=$SECONDS
+  echo "== $name"
+  if "$@" > "$OUT/log/$name.log" 2>&1; then
+    echo "   ok ($((SECONDS - t))s)"; echo "$name ok $((SECONDS - t))s" >> "$SUMMARY"
+  else
+    echo "   FAILED ($((SECONDS - t))s)"; echo "$name FAILED $((SECONDS - t))s" >> "$SUMMARY"; return 1
+  fi
+}
+
+xcode() {
+  sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+  xcodebuild -version
+  xcrun simctl list runtimes
+}
+
+install_deps() {
+  cd "$W/src" && npm ci --no-audit --no-fund
+}
+
+patch_config() {
+  cd "$W/src/apps/mobile" && node -e '
+    const fs = require("fs");
+    const j = JSON.parse(fs.readFileSync("app.json", "utf8"));
+    j.expo.ios.supportsTablet = process.env.IN_TABLET === "true";
+    j.expo.updates = { ...j.expo.updates, enabled: false };
+    fs.writeFileSync("app.json", JSON.stringify(j, null, 2));
+    console.log("supportsTablet", j.expo.ios.supportsTablet, "updates.enabled", j.expo.updates.enabled);
+  '
+}
+
+# the e2e build's environment (eas.json profile e2e): stub examiner and audio, no accounts, dev-seed on
+export EXPO_PUBLIC_EXAMINER_URL="stub:" EXPO_PUBLIC_AUDIO_URL="stub:audio" EXPO_PUBLIC_SUPABASE_ANON_KEY="" \
+  EXPO_PUBLIC_EXAMINER_KEY="" CI=1 EXPO_NO_TELEMETRY=1
+
+prebuild() {
+  cd "$W/src/apps/mobile" && npx expo prebuild --platform ios --clean
+}
+
+build() {
+  cd "$W/src/apps/mobile/ios" || return 1
+  local ws; ws="$(ls -d *.xcworkspace | head -1)"
+  xcodebuild -workspace "$ws" -scheme "${ws%.xcworkspace}" -configuration Release -sdk iphonesimulator \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
+  local app; app="$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Release-iphonesimulator/*.app | head -1)"
+  echo "$app" > "$RUNNER_TEMP/app-path"
+  plutil -p "$app/Info.plist" | grep -E 'UIDeviceFamily|UIRequiresFullScreen|UISupportedInterfaceOrientations|CFBundleShortVersionString|CFBundleVersion' -A5
+}
+
+maestro_install() {
+  curl -fsSL "https://get.maestro.mobile.dev" | bash
+  "$HOME/.maestro/bin/maestro" --version
+}
+
+device() { # device <name prefix>
+  local prefix="$1" slug; slug="$(echo "$prefix" | tr -cs 'A-Za-z0-9' '-' | sed 's/-$//')"
+  local dir="$OUT/devices/$slug"; mkdir -p "$dir/shots"
+  local type runtime udid app
+  type="$(xcrun simctl list devicetypes -j | python3 -c "
+import json, sys
+p = sys.argv[1]
+ts = [t for t in json.load(sys.stdin)['devicetypes'] if t['name'].startswith(p)]
+print(ts[-1]['identifier'] if ts else '')" "$prefix")"
+  runtime="$(xcrun simctl list runtimes -j | python3 -c "
+import json, sys
+rs = [r for r in json.load(sys.stdin)['runtimes'] if r['platform'] == 'iOS' and r['isAvailable']]
+print(sorted(rs, key=lambda r: [int(x) for x in r['version'].split('.')])[-1]['identifier'])")"
+  [ -n "$type" ] || { echo "no device type starting with $prefix"; return 1; }
+  echo "type $type runtime $runtime" | tee "$dir/device.txt"
+  udid="$(xcrun simctl create "t-$slug" "$type" "$runtime")"
+  xcrun simctl boot "$udid"
+  xcrun simctl bootstatus "$udid" -b
+  app="$(cat "$RUNNER_TEMP/app-path")"
+  xcrun simctl install "$udid" "$app"
+  xcrun simctl io "$udid" recordVideo --codec h264 --force "$dir/video.mp4" & local rec=$!
+  sleep 2
+  local ok=0 f
+  IFS=',' read -ra FLOWS <<< "$IN_FLOWS"
+  for f in "${FLOWS[@]}"; do
+    f="$(echo "$f" | xargs)"
+    ( cd "$dir/shots" && "$HOME/.maestro/bin/maestro" --device "$udid" test --test-output-dir "$dir/maestro" \
+        "$W/src/apps/mobile/$f" ) || ok=1
+  done
+  xcrun simctl io "$udid" screenshot "$dir/shots/zz-last.png" || true
+  kill -INT "$rec"; wait "$rec" || true
+  find "$dir/maestro" -name '*.png' -exec cp {} "$dir/shots/" \; 2>/dev/null || true
+  xcrun simctl shutdown "$udid" || true
+  xcrun simctl delete "$udid" || true
+  return $ok
+}
+
+stage xcode xcode || exit 1
+stage npm-ci install_deps || exit 1
+stage patch-config patch_config || exit 1
+stage prebuild prebuild || exit 1
+stage build build || exit 1
+stage maestro-install maestro_install || exit 1
+status=0
+IFS=',' read -ra DEVICES <<< "$IN_DEVICES"
+for d in "${DEVICES[@]}"; do
+  d="$(echo "$d" | xargs)"
+  stage "device-$(echo "$d" | tr -cs 'A-Za-z0-9' '-' | sed 's/-$//')" device "$d" || status=1
+done
+exit $status
