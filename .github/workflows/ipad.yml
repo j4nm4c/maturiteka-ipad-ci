@@ -22,9 +22,6 @@ on:
         default: flows/ipad/tour.yaml
 permissions:
   contents: read
-concurrency:
-  group: ipad
-  cancel-in-progress: false
 jobs:
   run:
     runs-on: macos-26
