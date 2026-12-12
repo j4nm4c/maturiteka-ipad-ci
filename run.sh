@@ -90,7 +90,7 @@ print(r['identifier'], ts[-1] if ts else '')" "$prefix" "$RUNNER_TEMP/types.json
   xcrun simctl bootstatus "$udid" -b
   # a clean status bar, as in store screenshots
   xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
-    --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+    --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || true
   app="$(cat "$RUNNER_TEMP/app-path")"
   xcrun simctl install "$udid" "$app"
   local rec=
