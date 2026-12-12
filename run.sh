@@ -44,6 +44,8 @@ patch_config() {
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=600000   # the runner's simulators are slow to start the iOS driver (2026-12-12)
 export EXPO_PUBLIC_EXAMINER_URL="stub:" EXPO_PUBLIC_AUDIO_URL="stub:audio" EXPO_PUBLIC_SUPABASE_ANON_KEY="" \
   EXPO_PUBLIC_EXAMINER_KEY="" CI=1 EXPO_NO_TELEMETRY=1
+# IN_AUDIO=real: the app's own audio host instead of the stub (read-only downloads), for shots of the player
+if [ "${IN_AUDIO:-stub}" = real ]; then unset EXPO_PUBLIC_AUDIO_URL; fi
 
 prebuild() {
   cd "$W/src/apps/mobile" && npx expo prebuild --platform ios --clean
@@ -86,6 +88,9 @@ print(r['identifier'], ts[-1] if ts else '')" "$prefix" "$RUNNER_TEMP/types.json
   udid="$(xcrun simctl create "t-$slug" "$type" "$runtime")"
   xcrun simctl boot "$udid"
   xcrun simctl bootstatus "$udid" -b
+  # a clean status bar, as in store screenshots
+  xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+    --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
   app="$(cat "$RUNNER_TEMP/app-path")"
   xcrun simctl install "$udid" "$app"
   local rec=
