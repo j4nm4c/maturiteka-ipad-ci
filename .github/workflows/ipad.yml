@@ -20,6 +20,10 @@ on:
         description: Maestro flows, comma separated (paths under apps/mobile)
         type: string
         default: flows/ipad/tour.yaml
+      video:
+        description: Record a video per device (makes the results ~0.3 GB per device, slow to download)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -45,6 +49,7 @@ jobs:
           IN_TABLET: ${{ inputs.tablet }}
           IN_DEVICES: ${{ inputs.devices }}
           IN_FLOWS: ${{ inputs.flows }}
+          IN_VIDEO: ${{ inputs.video }}
         run: bash ci/run.sh
       - name: Seal
         if: always()

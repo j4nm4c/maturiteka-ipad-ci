@@ -88,7 +88,8 @@ print(r['identifier'], ts[-1] if ts else '')" "$prefix" "$RUNNER_TEMP/types.json
   xcrun simctl bootstatus "$udid" -b
   app="$(cat "$RUNNER_TEMP/app-path")"
   xcrun simctl install "$udid" "$app"
-  xcrun simctl io "$udid" recordVideo --codec h264 --force "$dir/video.mp4" & local rec=$!
+  local rec=
+  if [ "${IN_VIDEO:-false}" = true ]; then xcrun simctl io "$udid" recordVideo --codec h264 --force "$dir/video.mp4" & rec=$!; fi
   sleep 2
   # a plain shot of the first screen, whatever Maestro can see (an iPhone-only app on an iPad runs in a window Maestro can't read)
   xcrun simctl launch "$udid" cz.maturiteka.app || true
@@ -103,7 +104,7 @@ print(r['identifier'], ts[-1] if ts else '')" "$prefix" "$RUNNER_TEMP/types.json
         "$W/src/apps/mobile/$f" ) || ok=1
   done
   xcrun simctl io "$udid" screenshot "$dir/shots/zz-last.png" || true
-  kill -INT "$rec"; wait "$rec" || true
+  if [ -n "$rec" ]; then kill -INT "$rec"; wait "$rec" || true; fi
   find "$dir/maestro" -name '*.png' -exec cp {} "$dir/shots/" \; 2>/dev/null || true
   xcrun simctl shutdown "$udid" || true
   xcrun simctl delete "$udid" || true
