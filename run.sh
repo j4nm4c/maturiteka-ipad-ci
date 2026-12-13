@@ -91,9 +91,12 @@ print(r['identifier'], ts[-1] if ts else '')" "$prefix" "$RUNNER_TEMP/types.json
   # a clean status bar, as in store screenshots: Apple's 9:41 on Tue Jan 9 (an ISO date sets the iPad's date too, else it shows today)
   # (the ISO form fastlane snapshot uses; a run with "...Z" got no override at all, so plain 9:41 is the fallback, and the result is logged)
   local bar=(--dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100)
-  xcrun simctl status_bar "$udid" override --time "2007-01-09T09:41:00+00:00" "${bar[@]}" 2>&1 \
-    || xcrun simctl status_bar "$udid" override --time "9:41" "${bar[@]}" 2>&1 || true
-  xcrun simctl status_bar "$udid" list 2>&1 || true
+  xcrun simctl status_bar "$udid" override --time "2007-01-09T09:41:00+00:00" "${bar[@]}" 2>&1 || true
+  if ! xcrun simctl status_bar "$udid" list 2>&1 | tee "$dir/status-bar.txt" | grep -q '9:41'; then
+    echo "status bar: the ISO date did not take, plain 9:41"
+    xcrun simctl status_bar "$udid" override --time "9:41" "${bar[@]}" 2>&1 || true
+    xcrun simctl status_bar "$udid" list 2>&1 | tee -a "$dir/status-bar.txt" || true
+  fi
   app="$(cat "$RUNNER_TEMP/app-path")"
   xcrun simctl install "$udid" "$app"
   local rec=
