@@ -88,8 +88,8 @@ print(r['identifier'], ts[-1] if ts else '')" "$prefix" "$RUNNER_TEMP/types.json
   udid="$(xcrun simctl create "t-$slug" "$type" "$runtime")"
   xcrun simctl boot "$udid"
   xcrun simctl bootstatus "$udid" -b
-  # a clean status bar, as in store screenshots
-  xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+  # a clean status bar, as in store screenshots: Apple's 9:41 on Tue Jan 9 (an ISO date sets the iPad's date too, else it shows today)
+  xcrun simctl status_bar "$udid" override --time "2007-01-09T09:41:00Z" --dataNetwork wifi --wifiMode active --wifiBars 3 \
     --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || true
   app="$(cat "$RUNNER_TEMP/app-path")"
   xcrun simctl install "$udid" "$app"
